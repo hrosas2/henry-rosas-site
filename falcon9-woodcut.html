@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Falcon 9 landing, three-block woodcut</title>
+<style>
+html,body{margin:0;height:100%;background:#CFC3A6}
+body{display:flex;align-items:center;justify-content:center;overflow:hidden}
+canvas{display:block;height:min(100vh,177.78vw);height:min(100dvh,177.78vw);aspect-ratio:9/16}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920" role="img" aria-label="Looping woodcut animation of a Falcon 9 booster landing on a droneship at sea"></canvas>
+<script>
+'use strict';
+/* ---------- constants ---------- */
+const W=1080,H=1920,FPS=20,DRAWINGS=60,TAU=Math.PI*2;
+const BLACK='#1B1714',RED='#B8402A',OCHRE='#D29A2E',PAPER='#EDE3CC';
+const HORIZON=1250, PADX=560, PADY=1508, STAND=50, DEPTH=.17;   // landing spot, engine clearance, deck foreshortening
+const SUN={x:285,y:420,r:104,halo:300};
+const main=document.getElementById('c').getContext('2d',{alpha:false});
+const layer=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c.getContext('2d')};
+const K=layer(),R=layer(),O=layer(),INKS=[K,R,O];
+K.fillStyle=BLACK;R.fillStyle=RED;O.fillStyle=OCHRE;
+
+/* ---------- maths ---------- */
+let D=0;                                   // current drawing number
+function hash(a,b=0,c=0){let n=Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+Math.imul(c|0,1440662683)|0;
+  n=Math.imul(n^(n>>>13),1274126177);n^=n>>>15;n=Math.imul(n,-2048144777);n^=n>>>16;return(n>>>0)/4294967296}
+const boil=(id,amp)=>(hash(id,D+1,77)-.5)*2*amp;    // changes on every drawing
+const mix=(a,b,t)=>a+(b-a)*t, clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
+const smooth=(a,b,v)=>{v=clamp((v-a)/(b-a));return v*v*(3-2*v)};
+function noise(x,y,s=0){const i=Math.floor(x),j=Math.floor(y);let u=x-i,v=y-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
+  return mix(mix(hash(i,j,s),hash(i+1,j,s),u),mix(hash(i,j+1,s),hash(i+1,j+1,s),u),v)}
+
+/* ---------- the knife ---------- */
+const P=()=>new Path2D();
+function ink(ctx,...ps){for(const p of ps)ctx.fill(p)}
+function cut(ctx,...ps){ctx.globalCompositeOperation='destination-out';for(const p of ps)ctx.fill(p);ctx.globalCompositeOperation='source-over'}
+function knock(...ps){for(const c of INKS)cut(c,...ps)}
+// tapered gouge: pointed at both ends, w wide in the middle, passing through (mx,my)
+function gouge(p,x0,y0,mx,my,x1,y1,w){
+  const cx=2*mx-(x0+x1)/2,cy=2*my-(y0+y1)/2,dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy)||1,nx=-dy/l*w,ny=dx/l*w;
+  p.moveTo(x0,y0);p.quadraticCurveTo(cx+nx,cy+ny,x1,y1);p.quadraticCurveTo(cx-nx,cy-ny,x0,y0);p.closePath()}
+const straight=(p,x0,y0,x1,y1,w)=>gouge(p,x0,y0,(x0+x1)/2,(y0+y1)/2,x1,y1,w);
+// the same gouge bent round a circle
+function ring(p,cx,cy,r,a0,a1,w){const n=Math.max(4,Math.ceil((a1-a0)*Math.sqrt(r)*.75));
+  for(let k=0;k<=n;k++){const s=k/n,a=mix(a0,a1,s),q=r+w*.5*Math.sin(Math.PI*s);const X=cx+Math.cos(a)*q,Y=cy+Math.sin(a)*q;k?p.lineTo(X,Y):p.moveTo(X,Y)}
+  for(let k=n-1;k>0;k--){const s=k/n,a=mix(a0,a1,s),q=r-w*.5*Math.sin(Math.PI*s);p.lineTo(cx+Math.cos(a)*q,cy+Math.sin(a)*q)}
+  p.closePath()}
+function poly(pts,id=0,amp=0){const p=P();pts.forEach((q,i)=>{const x=q[0]+(amp?boil(id+i*2,amp):0),y=q[1]+(amp?boil(id+i*2+1,amp):0);i?p.lineTo(x,y):p.moveTo(x,y)});p.closePath();return p}
+const box=(x,y,w,h,id,a=.8)=>poly([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],id,a);
+function bar(p,x0,y0,x1,y1,w){const dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy)||1,ux=dx/l*w*.42,uy=dy/l*w*.42,nx=-dy/l*w/2,ny=dx/l*w/2;
+  p.moveTo(x0-ux+nx,y0-uy+ny);p.lineTo(x0-ux-nx,y0-uy-ny);p.lineTo(x1+ux-nx,y1+uy-ny);p.lineTo(x1+ux+nx,y1+uy+ny);p.closePath()}
+function disc(cx,cy,rx,ry,id,n=40,amp=.8){const a=[];for(let i=0;i<n;i++){const t=i/n*TAU;a.push([cx+Math.cos(t)*rx,cy+Math.sin(t)*ry])}return poly(a,id,amp)}
+
+/* knife-cut capitals */
+const GL={A:'0,1 0,.3 .5,0 1,.3 1,1|0,.62 1,.62',C:'1,0 0,0 0,1 1,1',E:'1,0 0,0 0,1 1,1|0,.5 .8,.5',F:'1,0 0,0 0,1|0,.5 .8,.5',I:'.5,0 .5,1',
+  L:'0,0 0,1 1,1',O:'0,0 1,0 1,1 0,1 0,0',P:'0,1 0,0 1,0 1,.55 0,.55',R:'0,1 0,0 1,0 1,.5 0,.5|.4,.5 1,1',S:'1,0 0,0 0,.5 1,.5 1,1 0,1',
+  T:'0,0 1,0|.5,0 .5,1',U:'0,0 0,1 1,1 1,0',V:'0,0 .5,1 1,0',X:'0,0 1,1|1,0 0,1',Y:'0,0 .5,.5 1,0|.5,.5 .5,1'};
+function letters(p,str,x,y,h,w,gap,sw,id,down){let u=0;for(let n=0;n<str.length;n++){const g=GL[str[n]];
+  if(g)g.split('|').forEach((s,m)=>{const q=s.split(' ').map((e,k)=>{const[a,b]=e.split(',').map(Number);const X=u+a*w+boil(id+n*40+m*11+k*2,.5),Y=b*h+boil(id+n*40+m*11+k*2+1,.5);
+    return down?[x-Y,y+X]:[x+X,y+Y]});for(let k=1;k<q.length;k++)bar(p,...q[k-1],...q[k],sw)});
+  u+=(g?w:w*.55)+gap}}
+
+/* ---------- paper: drawn once, never moves ---------- */
+const paper=(()=>{const c=layer();c.fillStyle=PAPER;c.fillRect(0,0,W,H);
+  const im=c.getImageData(0,0,W,H),d=im.data;
+  for(let y=0,i=0;y<H;y++){const laid=(y%6===0?-6:y%6===1?-2.5:1.5);
+    for(let x=0;x<W;x++,i+=4){const ch=(x+18)%148,chain=ch===0?-7:ch===1?-3:0;
+      const v=laid*(.55+.9*hash(x>>5,y,3))+chain+(hash(x,y,1)-.5)*9+(hash(x>>1,y>>1,2)-.5)*8+(noise(x/38,y/38,4)-.5)*5;
+      d[i]+=v;d[i+1]+=v;d[i+2]+=v*1.1}}
+  c.putImageData(im,0,0);c.lineCap='round';
+  for(let i=0;i<1500;i++){const x=hash(i,1)*W,y=hash(i,2)*H,a=hash(i,3)*TAU,l=8+hash(i,4)*34,b=(hash(i,5)-.5)*l;
+    c.strokeStyle=hash(i,6)<.55?'rgba(255,250,232,.5)':hash(i,6)<.95?'rgba(150,122,80,.22)':'rgba(120,60,40,.4)';c.lineWidth=.6+hash(i,7)*.9;
+    c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+Math.cos(a)*l/2-Math.sin(a)*b,y+Math.sin(a)*l/2+Math.cos(a)*b,x+Math.cos(a)*l,y+Math.sin(a)*l);c.stroke()}
+  return c.canvas})();
+
+/* ---------- wood: same grain in the block, slightly different inking on each pull ---------- */
+const PULLS=6, inking=[];
+(()=>{const f=new Float32Array(W*H);
+  for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++){
+    const wy=y+(noise(x/330,y/210,11)-.5)*46+(noise(x/110,y/90,12)-.5)*8;
+    f[i]=noise(x/85,wy/1.7,13)*.6+noise(x/300,wy/15,14)*.4}
+  for(let n=0;n<PULLS;n++){const c=layer(),im=c.createImageData(W,H),d=im.data;
+    for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++){
+      const patch=noise(x/70,y/70,20+n);                       // where this pull took less ink
+      const g=noise(x/1.9,y/1.9,30+n)*.75+noise(x/5,y/5,40+n)*.25;
+      d[i*4+3]=clamp(Math.max((f[i]-(.825-patch*.07))*24,(g-(.855-patch*.055))*16))*255}
+    c.putImageData(im,0,0);inking.push(c.canvas)}
+})();
+const ORDER=[0,3,1,4,2,5,1,3,0,5,2,4];
+function pull(ctx,k){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-out';
+  if(k===1)ctx.setTransform(-1,0,0,1,W,0);if(k===2)ctx.setTransform(1,0,0,-1,0,H);
+  ctx.drawImage(inking[ORDER[(D+k*5)%12]],0,0);ctx.restore()}
+
+/* ---------- motion ---------- */
+const FLAME_L=250;
+const height=t=>t>=.9?0:470*Math.pow(1-t/.9,1.4);
+const flameOn=t=>t<.999, contact=t=>t>=.399&&flameOn(t);
+const legSwing=t=>{const u=clamp((t-.08)/.47);return u>=1?1:1-Math.pow(1-u,2.2)+.05*Math.sin(u*Math.PI)*u};
+const settle=t=>t<.9?0:7*Math.exp(-(t-.9)*7)*Math.cos((t-.9)*26);
+const shipBob=t=>2.5*Math.sin(t*2.1)+(t<.9?0:6*Math.exp(-(t-.9)*5)*Math.sin((t-.9)*17+.5));
+const shake=t=>{const n=Math.round((t-.9)*FPS);return n<0||n>5?[0,0]:[[5,13],[-6,-9],[4,6],[-2,-4],[1,2],[0,-1]][n]};
+
+/* ---------- sky and sun ---------- */
+function carveSky(K,R){
+  const knock=(p)=>{cut(K,p);cut(R,p)};
+  K.fillRect(-40,-40,W+80,HORIZON+44);
+  const w=P(),r=P();let id=1000;
+  for(let y=34,row=0;y<HORIZON-4;row++){
+    const low=smooth(500,1240,y),sp=mix(12.5,10,low);y+=sp;
+    let x=-40-hash(row,1)*180;
+    while(x<W+40){id++;const len=mix(120,190,low)*(.55+hash(id,2)),xm=x+len/2,d=Math.hypot(xm-SUN.x,y-SUN.y);
+      const cloud=smooth(.5,.74,noise(xm/330+3,y/64,8)*.72+noise(xm/120,y/26,9)*.28);
+      let tone=.13+.34*low+.42*cloud+.12*smooth(620,300,d)+.05*(hash(id,3)-.5)+.34*smooth(1090,1235,y);
+      let x0=x,x1=x+len;
+      // leave the halo to the ring gouges
+      const dy=y-SUN.y,hh=SUN.halo+8*Math.sin(row*2.3);
+      if(Math.abs(dy)<hh){const c=Math.sqrt(hh*hh-dy*dy),L=SUN.x-c,Q=SUN.x+c;if(x0<L&&x1>L)x1=L;else if(x0<Q&&x1>Q)x0=Q;else if(x0>=L&&x1<=Q)x0=x1}
+      if(x1-x0>16){const wd=sp*clamp(tone,.1,.93)*(1+boil(id,.12)),a=y+boil(id+5e4,.8),b=y+boil(id+6e4,.8),m=y+(hash(id,4)-.5)*3+boil(id+7e4,.7);
+        x0+=boil(id+8e4,3);x1+=boil(id+9e4,3);
+        gouge(w,x0,a,(x0+x1)/2,m,x1,b,wd);
+        if(low>.5&&hash(id,6)<(low-.5)*1.5)gouge(r,x0+12,a,(x0+x1)/2,m+.8,x1-12,b,wd*.62)}
+      x+=len+5+hash(id,5)*12}}
+  // rings
+  let k=0;for(let q=SUN.r+13;q<SUN.halo-4;q+=12.4,k++){const f=(q-SUN.r)/(SUN.halo-SUN.r);let a=hash(k,21)*TAU;const end=a+TAU;
+    while(a<end-.08){id++;const sp=Math.min(end-a,(.42+.5*hash(id,22))*(1.25-.4*f)),wd=12.4*mix(.78,.2,f)*(1+boil(id,.12));
+      ring(w,SUN.x,SUN.y,q+boil(id+5e4,.7),a,a+sp-.035,wd);
+      if(k<8)ring(r,SUN.x,SUN.y,q+boil(id+5e4,.7),a+.03,a+sp-.065,wd*mix(.72,.35,k/8));a+=sp}}
+  cut(K,w);ink(R,r);
+  const s=disc(SUN.x,SUN.y,SUN.r,SUN.r,900,56,.9);knock(s);ink(R,s);
+  const c=P();for(let i=0;i<6;i++){const q=SUN.r-13-i*14,n=2+(i<4);for(let j=0;j<n;j++){const a=hash(i,j,31)*.9+j*TAU/n+i;ring(c,SUN.x,SUN.y,q+boil(700+i*5+j,.7),a,a+TAU/n*(.42+.3*hash(i,j,32)),4.6-i*.4+boil(760+i*5+j,.5))}}
+  cut(R,c)}
+
+const SKIES=[];
+for(let v=0;v<5;v++){D=v;const two=[BLACK,RED].map(col=>{const c=document.createElement('canvas');c.width=W+80;c.height=HORIZON+44;const x=c.getContext('2d');x.translate(40,40);x.fillStyle=col;return x});carveSky(...two);SKIES.push(two.map(x=>x.canvas))}
+function sky(){const s=SKIES[[0,2,4,1,3][D%5]];K.drawImage(s[0],-40,-40);R.drawImage(s[1],-40,-40)}
+
+/* ---------- sea ---------- */
+function sea(t){
+  const p=box(-40,HORIZON,W+80,H-HORIZON+40,980,0);knock(p);ink(K,p);
+  const w=P(),r=P();let id=20000;
+  for(let y=HORIZON+5,row=0;y<H+20;row++){
+    const d=y-HORIZON,sp=6+d*.0185,A=.8+d*.019,k=TAU/(120+d*.62),ph=Math.log((d+34)/34)*8.2;
+    const Y=x=>y+A*Math.sin(k*x+ph-t*2.1)+A*.45*Math.sin(k*2.3*x-ph*.7+t*1.3);
+    let x=-60-hash(row,41)*150;
+    while(x<W+60){id++;const len=(46+d*.24)*(.6+.8*hash(id,42)),xm=x+len/2,f=k*xm+ph-t*2.1;
+      const lit=.5+.5*Math.sin(f+2.3),glint=Math.exp(-Math.pow((xm-SUN.x)/(62+d*.12),2));
+      const wd=sp*clamp(.1+.58*lit*lit*smooth(-60,150,d)+.22*glint+.1*(hash(id,43)-.5),.09,.78)*(1+boil(id,.12));
+      const x0=x+boil(id+5e4,2.5),x1=x+len+boil(id+6e4,2.5),jy=boil(id+7e4,.7);
+      gouge(w,x0,Y(x0)+jy,xm,Y(xm)+jy,x1,Y(x1)+jy,wd);
+      if(glint>.3&&hash(id,44)<glint*.9)gouge(r,x0+5,Y(x0)+jy,xm,Y(xm)+jy+.6,x1-5,Y(x1)+jy,wd*.72);
+      x+=len+4+hash(id,45)*(6+d*.03)}
+    y+=sp}
+  cut(K,w);ink(R,r)}
+
+/* ---------- droneship ---------- */
+const deck={yb:1444,yf:1580,lb:150,rb:930,lf:86,rf:994};
+const deckL=y=>mix(deck.lb,deck.lf,(y-deck.yb)/(deck.yf-deck.yb)),deckR=y=>mix(deck.rb,deck.rf,(y-deck.yb)/(deck.yf-deck.yb));
+function crate(x,y,w,h,id,col){const s=w*.24;
+  ink(K,box(x-4,y-h-4,w+8,h+6,id));const f=box(x,y-h,w,h,id+10);knock(f);if(col)ink(col,f);
+  const c=P(),l=P();for(let i=0;i<7;i++){const a=x+w-3-i*s/4.2;straight(l,a+boil(id+20+i,.6),y-h,a,y,4.6-i*.6)}
+  for(let i=1;i*13<w-s;i++)straight(col?c:l,x+i*13,y-h+5,x+i*13+boil(id+40+i,.6),y-5,col?3.4:1.8);
+  ink(K,l);if(col)cut(col,c)}
+function ship(t){
+  const glow=flameOn(t)?smooth(.12,.42,t):0;
+  // gear along the far edge
+  const m=P();bar(m,884,1450,884,1318,6);bar(m,866,1352,902,1352,4);bar(m,872,1334,896,1334,4);bar(m,190,1450,190,1362,5);knock(m);ink(K,m);
+  const dm=disc(190,1356,17,17,3000,18);ink(K,dm);const dn=disc(188,1354,13,13,3050,18);knock(dn);const dh=P();ring(dh,188,1354,9,0,1.7,4);ink(K,dh);
+  crate(206,1452,92,46,3100,R);crate(166,1456,46,34,3200);crate(806,1452,62,60,3300);crate(872,1455,50,40,3400,R);
+  // hull
+  const hull=poly([[deck.lf-6,deck.yf-4],[deck.rf+6,deck.yf-4],[deck.rf-4,1622],[deck.rf-34,1702],[deck.lf+34,1702],[deck.lf+4,1622]],3500,1);
+  knock(hull);ink(K,hull);
+  const w=P();let id=30000;
+  for(let y=1612,row=0;y<1698;y+=9.5,row++){let x=deck.lf+14+row*3+hash(row,51)*30;const e=deck.rf-14-row*3;
+    while(x<e-20){id++;const len=Math.min(e-x,60+hash(id,52)*130),name=y>1622&&y<1672&&x+len>268&&x<812;
+      if(!name)straight(w,x+boil(id,2),y+boil(id+5e4,.6),x+len,y+boil(id+6e4,.6),mix(4.6,1.6,(x-deck.lf)/900)*(1-row*.05)*(1+boil(id+7e4,.15)));x+=len+6}}
+  letters(w,'OF COURSE I STILL LOVE YOU',282,1633,25,14,8.2,5,3600);
+  cut(K,w);
+  // rust weeping from the scuppers
+  const ru=P();for(let i=0;i<17;i++){const x=118+i*52+hash(i,53)*24,l=22+hash(i,54)*58,n=x>262&&x<815;for(let j=0;j<2;j++)straight(ru,x+j*6,1603,x+j*6+boil(3700+i*2+j,.8),1603+(n?Math.min(l,24):l)*(1-.35*j),7-j*2)}
+  cut(K,ru);ink(R,ru);
+  // deck
+  const dk=poly([[deck.lb,deck.yb],[deck.rb,deck.yb],[deck.rf,deck.yf],[deck.lf,deck.yf]],3800,.8);knock(dk);ink(K,dk);
+  const g=P(),r=P();id=40000;
+  for(let y=deck.yb+6,row=0;y<deck.yf-20;row++){const f=(y-deck.yb)/136,sp=mix(6.4,10.5,f);let x=deckL(y)+6+hash(row,61)*40;const e=deckR(y)-8;
+    while(x<e-16){id++;const len=Math.min(e-x,mix(50,90,f)*(.6+.9*hash(id,62))),xm=x+len/2,q=Math.hypot(xm-PADX,(y-PADY)/DEPTH*.62);
+      const gl=glow*Math.exp(-q*q/62000),wd=sp*clamp(mix(.4,.2,(xm-90)/900)+.5*gl,.1,.8)*(1+boil(id,.12)),a=y+boil(id+5e4,.6),b=y+boil(id+6e4,.6);
+      straight(g,x+boil(id+7e4,2),a,x+len,b,wd);if(gl>.16)straight(r,x+3,a,x+len-3,b,wd*(.55+.5*gl));x+=len+5}
+    y+=sp}
+  cut(K,g);ink(R,r);
+  // painted ring and cross
+  const outer=P();for(let i=0;i<4;i++){const seg=[];const a0=i*TAU/4+.06,a1=a0+TAU/4-.12;
+    for(let j=0;j<=12;j++){const a=mix(a0,a1,j/12);seg.push([PADX+Math.cos(a)*268,PADY+Math.sin(a)*49])}
+    for(let j=12;j>=0;j--){const a=mix(a0,a1,j/12);seg.push([PADX+Math.cos(a)*244,PADY+Math.sin(a)*42.5])}outer.addPath(poly(seg,3900+i*60,.5))}
+  bar(outer,PADX-92,PADY-17,PADX+92,PADY+17,9);bar(outer,PADX+92,PADY-17,PADX-92,PADY+17,9);cut(K,outer);cut(R,outer);
+  if(glow>.3){const h=P();for(let i=0;i<26;i++){const a=i/26*TAU,q=252+hash(i,64)*8;straight(h,PADX+Math.cos(a)*q-20,PADY+Math.sin(a)*45,PADX+Math.cos(a)*q+20,PADY+Math.sin(a)*45,3.4*glow)}ink(R,h)}
+  // hazard stripes on the near lip
+  const band=poly([[deck.lf-6,deck.yf-14],[deck.rf+6,deck.yf-14],[deck.rf+6,deck.yf+14],[deck.lf-6,deck.yf+14]],4200,.7);knock(band);ink(K,band);
+  const hz=P();for(let x=deck.lf+4,i=0;x<deck.rf-26;x+=42,i++)hz.addPath(poly([[x+12,deck.yf-9],[x+33,deck.yf-9],[x+21,deck.yf+9],[x,deck.yf+9]],4300+i*8,.8));
+  cut(K,hz);ink(O,hz)}
+function wash(t){ // foam where hull meets swell
+  const w=P();for(let i=0;i<54;i++){const x=104+i*16.6,y=1703+3.5*Math.sin(x*.021-t*2.4)+hash(i,71)*7,l=26+hash(i,72)*48;gouge(w,x-l/2+boil(5000+i,2),y+3,x,y-3+boil(5100+i,1),x+l/2,y+4,5.5+hash(i,73)*6)}
+  cut(K,w);cut(R,w)}
+
+/* ---------- smoke ---------- */
+const puffs=[];for(let i=0;i<52;i++){const side=hash(i,81)<.53?-1:1,b=i<12?.375+.008*i:.42+.56*Math.pow((i-12)/40,.9);
+  const z=(hash(i,82)-.5)*2;puffs.push({i,side,b,z,reach:(130+330*hash(i,83))*(i<12?1.05:.95),r:46+62*hash(i,84),up:hash(i,85),wind:side<0?50+110*hash(i,86):170+130*hash(i,86),die:side<0?2.35+1.3*hash(i,87):z>0?1.45+.5*hash(i,87):1.8+1.3*hash(i,87)})}
+puffs.sort((a,b)=>a.z-b.z);
+function scallop(x,y,r,id,n){const p=P(),rot=hash(id,91)*TAU+boil(id,.03);let q=[];for(let k=0;k<n;k++){const a=rot+(k+.3*hash(id,k,92))/n*TAU;q.push([a,r*(.9+.08*hash(id,k,93))+boil(id*31+k,r*.012)])}
+  p.moveTo(x+Math.cos(q[0][0])*q[0][1],y+Math.sin(q[0][0])*q[0][1]);
+  for(let k=0;k<n;k++){const a=q[k],b=q[(k+1)%n],am=(a[0]+b[0]+(k===n-1?TAU:0))/2,c=r*(1.2+.08*hash(id,k,94))+boil(id*37+k,r*.015);p.quadraticCurveTo(x+Math.cos(am)*c,y+Math.sin(am)*c,x+Math.cos(b[0])*b[1],y+Math.sin(b[0])*b[1])}
+  p.closePath();return p}
+function smoke(t,front){
+  for(const u of puffs){if((u.z>0)!==front)continue;const a=t-u.b;if(a<0)continue;
+    const go=1-Math.exp(-a*4.6),drift=t>1?u.wind*((t-1)-(1-Math.exp(-(t-1)*2.6))/2.6)*1.25:0;
+    const gone=1-smooth(u.die-.6,u.die+.45,t),r=u.r*(.3+.7*(1-Math.exp(-a*4)))*(1+.12*clamp(t-1,0,2))*gone;if(r<(t>1.2?26:7))continue;
+    const x=PADX+u.side*(26+u.reach*go)-drift,y=PADY+u.z*30-r*.62-u.up*(18+62*go)-(t>1?u.up*34*(t-1):0)+shipBob(t);
+    if(x<-160)continue;
+    const id=6000+u.i*50,n=6+(u.i%3),o=scallop(x,y,r+3,id,n);knock(o);ink(K,o);
+    const inn=scallop(x-r*.018-1,y-r*.018-1,r*.965-1,id,n);cut(K,inn);
+    // shade: black left standing between gouges that run round the billow, lower right
+    const s=P(),m=Math.round(clamp(r/9,4,9));
+    for(let k=0;k<m;k++){const f=k/m,q=r*(.94-f*.62),half=mix(1.35,.55,f)*(.85+.3*hash(id,k,95)),c=.8+(hash(id,k,96)-.5)*.3;
+      ring(s,x,y,q+boil(id+k,.7),c-half,c+half,r*mix(.105,.04,f)*(1+boil(id+k+20,.14)))}
+    // small inner billows
+    for(let k=0;k<2;k++){const ca=hash(id,k,97)*TAU,cx=x+Math.cos(ca)*r*.36-r*.12,cy=y+Math.sin(ca)*r*.3-r*.14,q=r*(.26+.12*hash(id,k,98));
+      ring(s,cx,cy,q,-.35,1.95,r*.05);ring(s,cx,cy,q*.72,.1,1.5,r*.032)}
+    ink(K,s);
+    // plume light on the undersides, in red line
+    if(contact(t)){const d=Math.abs(x-PADX),gl=clamp(1.15-d/430);if(gl>.1){const e=P(),c=x>PADX?2.35:.95,mm=Math.round(m*.9);
+      for(let k=0;k<mm;k++){const f=k/mm;ring(e,x,y,r*(.89-f*.6)+boil(id+k+30,.7),c-mix(1.05,.4,f),c+mix(1.05,.4,f),r*.075*gl*(1-.45*f))}ink(R,e)}}
+  }}
+
+/* ---------- booster (local axes: 0,0 = centre of the body's base) ---------- */
+const BW=45,BH=900;
+function leg(az,sw,drop){const s=Math.sin(az),c=Math.cos(az),L=196,lock=Math.PI/2+Math.asin((STAND+12+drop)/L),th=mix(.015,lock,sw);
+  const at=(q,y)=>[q*c,y+q*s*DEPTH],dir=q=>at(BW+Math.sin(th)*q,-12-Math.cos(th)*q);
+  const a=dir(0),b=dir(L),dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,nx=-dy/l,ny=dx/l,wa=11+9*Math.abs(s),wb=5.5,id=9000+Math.round(az*100);
+  if(sw>.04){const u=at(BW-2,-172),v=dir(L*.8),k=P(),i=P();bar(k,...u,...v,11);knock(k);ink(K,k);straight(i,u[0]-1,u[1],v[0]-1,v[1],6.5);cut(K,i)}
+  const shape=(e)=>poly([[a[0]-dx*.05+nx*(6+e),a[1]-dy*.05+ny*(6+e)],[a[0]+dx*.13+nx*(wa+e),a[1]+dy*.13+ny*(wa+e)],[b[0]+nx*(wb+e),b[1]+ny*(wb+e)],[b[0]-nx*(wb+e),b[1]-ny*(wb+e)],[a[0]+dx*.13-nx*(wa+e),a[1]+dy*.13-ny*(wa+e)],[a[0]-dx*.05-nx*(6+e),a[1]-dy*.05-ny*(6+e)]],id,.5);
+  const o=shape(3.6);knock(o);ink(K,o);cut(K,shape(0));
+  // shade along the lower / right-hand side of the leg
+  const h=P(),sd=(nx+ny>0)?1:-1;for(let k=0;k<4;k++){const f=.86-k*.3,g0=.1+.05*k,g1=.96-.1*k;
+    straight(h,a[0]+dx*g0+sd*nx*wa*f,a[1]+dy*g0+sd*ny*wa*f,a[0]+dx*g1+sd*nx*wb*f+boil(id+20+k,.6),a[1]+dy*g1+sd*ny*wb*f,5-k)}
+  ink(K,h);
+  if(sw>.5&&flameOn(D/FPS)){const r=P();for(let k=0;k<2;k++)straight(r,a[0]+dx*.1+sd*nx*wa*(.2-k*.4),a[1]+dy*.1+sd*ny*wa*(.2-k*.4),a[0]+dx*.8,a[1]+dy*.8,3.6);ink(R,r)}
+  const fp=disc(b[0],b[1]+1,17*mix(.4,1,sw),6.5,id+30,16,.5);knock(fp);ink(K,fp);const ft=P();straight(ft,b[0]-12*sw,b[1]-1,b[0]+7*sw,b[1]-1,4);cut(K,ft)}
+function fin(x0,x1,y0,y1,skew,id){const q=[[x0,y0],[x1,y0+skew],[x1,y1+skew],[x0,y1]];const cx=(x0+x1)/2,cy=(y0+y1+skew)/2;
+  const o=poly(q.map(([x,y])=>[x+Math.sign(x-cx)*4,y+Math.sign(y-cy)*4]),id,.5);knock(o);ink(K,o);
+  const p=P(),n=5,m=3;for(let i=0;i<n;i++)for(let j=0;j<m;j++){const u0=(i+.13)/n,u1=(i+.87)/n,v0=(j+.14)/m,v1=(j+.86)/m,X=u=>mix(x0,x1,u),Y=(u,v)=>mix(y0,y1,v)+skew*u,z=id+10+i*8+j*40;
+    p.addPath(poly([[X(u0),Y(u0,v0)],[X(u1),Y(u1,v0)],[X(u1),Y(u1,v1)],[X(u0),Y(u0,v1)]],z,.4))}
+  cut(K,p)}
+function body(){
+  // engines
+  for(const x of[-27,27,0]){const o=poly([[x-9,-4],[x+9,-4],[x+15,31],[x-15,31]],7000+x,.6);knock(o);ink(K,o);const g=P();straight(g,x-4,0,x-8,29,5);straight(g,x+2,2,x+2,28,2.4);cut(K,g)}
+  const e=4,o=poly([[-BW-e,-BH-e],[BW+e,-BH-e],[BW+e,4],[-BW-e,4]],7100,.6);knock(o);ink(K,o);
+  const f=poly([[-BW,-BH+142],[BW-1,-BH+142],[BW-1,-6],[-BW,-6]],7120,.5);cut(K,f);
+  // shadow side: solid black, opened up by gouges running along the axis
+  ink(K,poly([[4,-BH+140],[BW+1,-BH+140],[BW+1,-6],[4,-6]],7140,.5));
+  const w=P(),k=P();let id=7200;
+  for(let c=0;c<8;c++){const x=5+c*5.3,wd=[8.6,5.9,4.9,4.1,3.3,2.5,1.9,2.6][c];let y=-BH+136-hash(c,101)*90;
+    while(y<-8){id++;const l=95+hash(id,102)*150,y0=Math.max(y,-BH+144),y1=Math.min(y+l,-8);if(y1-y0>14)straight(w,x+boil(id,.5),y0-(c?0:9),x+boil(id+500,.5),y1+(c?0:9),wd*(1+boil(id+900,.12)));y+=l*(c<2?.86:1)+3}}
+  cut(K,w);
+  // soot creeping up from the engines, and streaks under the interstage
+  for(let i=0;i<26;i++){const x=-41+i*3.4,l=(70+210*hash(i,103))*(i%3?.62:1);straight(k,x+boil(7600+i,.5),-4,x+(hash(i,104)-.5)*3,-8-l,3.6*(.5+hash(i,105)))}
+  for(let i=0;i<13;i++){const x=-40+i*4;straight(k,x+boil(7650+i,.5),-BH+136,x,-BH+160+90*hash(i,106),2.8)}
+  // weld seams, raceway
+  for(const y of[-690,-520,-352,-214])gouge(k,-BW+1,y,0,y+5+boil(7700-y,.5),BW,y,3);
+  straight(k,-31,-745,-31,-430,2.6);straight(k,-31,-440,-31,-120,2.6);
+  letters(k,'SPACEX',11,-668,30,26,15,6.6,7800,true);
+  ink(K,k);
+  // interstage
+  const g=P();for(let c=0;c<9;c++){const x=-40+c*8.6;let y=-BH+6;for(let j=0;j<2;j++){const l=50+hash(c,j,107)*24;straight(g,x+boil(7900+c*2+j,.6),y,x+boil(7930+c*2+j,.6),y+l,mix(6.2,1.2,c/8));y+=l+5}}
+  cut(K,g);const b=P();gouge(b,-BW+2,-BH+140,0,-BH+145,BW-3,-BH+140,4.5);cut(K,b);
+}
+function flame(clear,t){
+  const hit=contact(t),L=hit?clear:Math.min(FLAME_L*(1+boil(8000,.05)),clear-10),y0=24;if(L<40)return;const jp=(i,a)=>boil(8010+i,a),span=L-y0;
+  const splash=hit?1:0,end=hit?.62:0;
+  const prof=(s,k)=>{const base=[26,37,43,42,36,26,13];if(!hit)s=Math.min(1,s*1.08);const v=s*6,i=Math.min(5,Math.floor(v));let b=mix(base[i],base[i+1],v-i);if(hit)b=mix(b,46,smooth(.45,1,s)*end*1.3);return b*k};
+  const col=(k,l,id)=>{const a=[],n=9;for(let i=0;i<=n;i++){const s=i/n;a.push([-prof(s,k)+(i?boil(id+i,5*k):0),y0+span*l*s])}if(!hit)a.push([boil(id+40,7),y0+span*l*1.02]);for(let i=n;i>=0;i--){const s=i/n;a.push([prof(s,k)+(i?boil(id+20+i,5*k):0),y0+span*l*s])}return poly(a)};
+  const licks=(k,l,id,n)=>{const p=P();for(let i=0;i<n;i++){const u=(i+.5)/n*2-1,x=u*34*k,e=y0+span*l*(hit?.98:(1.13-.38*Math.abs(u)+boil(id+i,.13)));
+      gouge(p,x*.5,y0+span*.12,x*1.25,y0+span*.5,x*(hit?1.5:.95)+boil(id+20+i,7),e,24*k)}
+    if(splash)for(let i=0;i<15;i++){const a=i/15*TAU+hash(i,112)*.3,q=(110+120*hash(i,D,113))*k*smooth(0,.12,t-.38);const sx=Math.cos(a)*q,sy=Math.sin(a)*q*DEPTH;gouge(p,-sx*.12,L-sy*.12,sx*.5,L+sy*.5-3,sx,L+sy-10*hash(i,D,114),30*k*(1-.35*Math.abs(Math.sin(a))))}
+    return p};
+  const o=[col(1,1,8100),licks(1,1,8150,7)];knock(...o);ink(R,...o);
+  const m=[col(.6,.84,8200),licks(.58,.86,8250,5)];cut(R,...m);ink(O,...m);
+  const c=[col(.24,hit?.8:.56,8300)];cut(O,...c);
+  // gouges down the axis of the flame
+  const g=P(),h=P(),k=P();
+  for(let i=0;i<12;i++){const sd=i%2?1:-1,s0=.08+.6*hash(i,D>>1,121),s1=Math.min(s0+.2+.22*hash(i,122),.95),x=s=>sd*prof(s,.8)+boil(8400+i,3);gouge(g,x(s0),y0+span*s0,x((s0+s1)/2)+sd*1,y0+span*(s0+s1)/2,x(s1),y0+span*s1,4.6)}
+  for(let i=0;i<9;i++){const u=(i-4)/4,s0=.1+.4*hash(i,D,123);gouge(h,u*18,y0+span*s0,u*21,y0+span*(s0+.15),u*17,y0+span*Math.min(.82,s0+.36),3.6)}
+  cut(R,g);ink(R,h);
+  for(let i=0;i<8;i++){const sd=i%2?1:-1,s0=.05+.5*hash(i,D>>1,124),s1=s0+.3,x=s=>sd*prof(s,1.0)+sd*boil(8500+i,3);gouge(k,x(s0),y0+span*s0,x((s0+s1)/2),y0+span*(s0+s1)/2,x(s1),y0+span*s1,3.8)}
+  ink(K,k)}
+function booster(t){
+  const h=height(t),dip=settle(t),sw=legSwing(t),tilt=t<.9?.034*Math.pow(1-t/.9,1.3):.004*Math.exp(-(t-.9)*7)*Math.sin((t-.9)*40);
+  const y=PADY-STAND-h+dip+shipBob(t),x=PADX-34*Math.pow(clamp(1-t/.9),1.5);
+  for(const c of INKS){c.save();c.translate(x,y);c.rotate(tilt)}
+  const q=[.49,2.06,3.63,5.2];
+  leg(q[3],sw,-dip);leg(q[2],sw,-dip);
+  fin(-BW-66,-BW+2,-BH+34,-BH+60,-9,8600);fin(BW-2,BW+66,-BH+34,-BH+60,9,8800);
+  body();fin(-31,27,-BH+58,-BH+84,3,9400);
+  if(flameOn(t))flame(STAND+h-dip,t);
+  leg(q[0],sw,-dip);leg(q[1],sw,-dip);
+  for(const c of INKS)c.restore()}
+
+/* ---------- block edge ---------- */
+function trim(ctx,k){const M=46,p=P();p.rect(-60,-60,W+120,H+120);const e=[],j=(i)=>(noise(i*.35,k*9,130)-.5)*7+(hash(i,k,131)-.5)*2.4;
+  for(let x=M;x<W-M;x+=14)e.push([x,M+j(x)]);for(let y=M;y<H-M;y+=14)e.push([W-M+j(y+3000),y]);for(let x=W-M;x>M;x-=14)e.push([x,H-M+j(x+6000)]);for(let y=H-M;y>M;y-=14)e.push([M+j(y+9000),y]);
+  e.forEach((q,i)=>i?p.lineTo(q[0],q[1]):p.moveTo(q[0],q[1]));p.closePath();
+  ctx.globalCompositeOperation='destination-out';ctx.fill(p,'evenodd');ctx.globalCompositeOperation='source-over'}
+
+/* ---------- one drawing, one pull ---------- */
+function draw(n){D=n;const t=n/FPS,[sx,sy]=shake(t),bob=shipBob(t);
+  for(const c of INKS){c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,W,H);c.translate(sx,sy)}
+  sky();sea(t);
+  for(const c of INKS){c.save();c.translate(0,bob)}ship(t);wash(t);for(const c of INKS)c.restore();
+  smoke(t,false);booster(t);smoke(t,true);
+  INKS.forEach((c,k)=>{c.setTransform(1,0,0,1,0,0);trim(c,k);pull(c,k)});
+  main.globalCompositeOperation='source-over';main.drawImage(paper,0,0);
+  main.globalCompositeOperation='multiply';
+  main.drawImage(O.canvas,1,1);main.drawImage(R.canvas,-1,-1);main.drawImage(K.canvas,0,0)}
+
+/* ---------- playback: each drawing held for three frames of 60 ---------- */
+let t0=null,last=-1,hold=false;
+window.woodcut={draw(n){hold=true;draw(((n%DRAWINGS)+DRAWINGS)%DRAWINGS)},play(){hold=false;t0=null;last=-1}};
+function tick(now){if(!hold){if(t0===null)t0=now;const n=Math.floor((now-t0)*FPS/1000+1e-4)%DRAWINGS;if(n!==last){last=n;draw(n)}}requestAnimationFrame(tick)}
+draw(0);requestAnimationFrame(tick);
+</script>
+</body>
+</html>
